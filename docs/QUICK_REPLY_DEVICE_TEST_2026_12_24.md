@@ -30,6 +30,8 @@
 
 제출 후보는 `app/build/play-submission/candidate-2026-12-24T071034676172400Z-5c7a9e9800dc045b/Slivue-play-1.3.31-upload-signed.aab`이며 11,134,356바이트다. SHA-256은 `5c7a9e9800dc045bc98aed6d9cb869efa165bb7e7e38db44ac6a7290c761e467`이다. 기존 업로드 키와 최종 정책을 유지했다. 초기 161 후보는 최종 수정 전이므로 제출하지 않는다.
 
+소스 커밋 `b0b596aedcea9800471b1eb44e9ce97bc725c090`과 `v1.3.31` 태그를 푸시했다. [태그 CI](https://github.com/DevDooly/Slivue/actions/runs/51533519619)의 테스트·빌드·교체 서명·API 26/35 업데이트 호환성·GitHub 게시가 모두 재시도 없이 성공했다. [공개 GitHub 릴리스](https://github.com/DevDooly/Slivue/releases/tag/v1.3.31)에 한글 노트와 직접 배포용 APK·체크섬을 적용했다. 직접 배포 APK의 SHA-256은 `d43214eabf6171684bad912b7e200766a78f60c15fc2ef6421d3f785183c66df`다. 이 결과를 Play 실기기 재시험 완료로 해석하지 않는다.
+
 ## 휴대전화 검증
 
 개인 메시지 대신 합성 알림 앱으로 시험한다. 검증 앱은 전송별 수신 기록과 수신 횟수를 표시해 화면 행 수와 실제 수신 건수를 비교한다.
