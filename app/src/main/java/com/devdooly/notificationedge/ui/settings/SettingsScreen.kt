@@ -84,6 +84,12 @@ fun SettingsScreen(viewModel: SettingsViewModel = viewModel()) {
         }
     }
 
+    // 일부 기기는 설정 복귀 이후에 OS 권한 저장을 끝낸다. 권한 감시자가 발행한
+    // 상태 전이도 반영해 수동으로 설정을 다시 열지 않아도 허용 결과를 표시한다.
+    LaunchedEffect(privacyState.transitionGeneration) {
+        hasNotificationPermission = PrivacyConsent.hasNotificationAccess(context)
+    }
+
     Scaffold(
         topBar = {
             // 고정 높이의 툴바 대신 내용 높이를 사용해 큰 시스템 글씨에서도 브랜드가 잘리지 않는다.

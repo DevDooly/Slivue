@@ -8,6 +8,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.devdooly.notificationedge.R
 import com.devdooly.notificationedge.data.model.AppSettings
 import com.devdooly.notificationedge.data.repository.SettingsRepository
@@ -48,12 +50,21 @@ class SettingsActivity : ComponentActivity() {
                 SettingsScreen()
             }
         }
+
+        // 삼성 등에서 시스템 권한 저장이 onResume보다 늦게 끝나는 경우도
+        // 허용 상태 전이를 받은 뒤 사용자가 켜 둔 핸들·라이팅을 시작한다.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                PrivacyConsent.getInstance(this@SettingsActivity).state.collect {
+                    checkAndStartService()
+                }
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         PrivacyConsent.getInstance(this).reconcileNotificationAccess()
-        checkAndStartService()
     }
 
     private fun checkAndStartService() {

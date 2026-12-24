@@ -123,8 +123,8 @@ android {
         applicationId = "com.devdooly.notificationedge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 159
-        versionName = "1.3.29"
+        versionCode = 160
+        versionName = "1.3.30"
 
         buildConfigField("String", "PRIVACY_POLICY_URL", javaString(playPrivacyPolicyUrl))
         buildConfigField("String", "SUPPORT_EMAIL", javaString(playSupportEmail))

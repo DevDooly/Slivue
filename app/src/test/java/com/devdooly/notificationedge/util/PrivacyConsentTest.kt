@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Looper
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import androidx.test.core.app.ApplicationProvider
 import com.devdooly.notificationedge.data.model.EdgeNotification
 import com.devdooly.notificationedge.data.model.NotificationActionItem
@@ -22,13 +23,15 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [26, 34])
+@Config(sdk = [26, 34], shadows = [PrivacyConsentTest.RecordingNotificationListener::class])
 class PrivacyConsentTest {
     private lateinit var application: Application
     private lateinit var consent: PrivacyConsent
@@ -45,6 +48,7 @@ class PrivacyConsentTest {
         consent = PrivacyConsent.getInstance(application)
         consent.revokeDisclosure()
         NotificationRepository.clearMemoryOnly()
+        RecordingNotificationListener.rebindRequests.clear()
     }
 
     @After
@@ -74,6 +78,81 @@ class PrivacyConsentTest {
         setNotificationAccess(true)
         consent.reconcileNotificationAccess()
         assertTrue(consent.canProcessNotifications())
+    }
+
+    @Test
+    fun `고지 동의 후 처음 허용한 OS 접근은 저장한 뒤 정확한 리스너를 한 번 재연결한다`() {
+        assertTrue(consent.acceptDisclosure())
+        assertTrue(RecordingNotificationListener.rebindRequests.isEmpty())
+        assertFalse(consent.canProcessNotifications())
+
+        setNotificationAccess(true)
+        consent.reconcileNotificationAccess()
+
+        assertEquals(
+            listOf(ComponentName(application, NotificationListener::class.java)),
+            RecordingNotificationListener.rebindRequests
+        )
+        assertTrue(PrivacyConsent(application).state.value.observedSystemAccess)
+        assertTrue(consent.canProcessNotifications())
+
+        // 설정 복귀·권한 감시가 다시 호출되어도 같은 허용을 중복 요청하지 않는다.
+        consent.reconcileNotificationAccess()
+        assertEquals(1, RecordingNotificationListener.rebindRequests.size)
+    }
+
+    @Test
+    fun `고지 동의가 없으면 OS 접근 허용만으로 재연결하지 않는다`() {
+        setNotificationAccess(true)
+        consent.reconcileNotificationAccess()
+
+        assertTrue(RecordingNotificationListener.rebindRequests.isEmpty())
+        assertFalse(consent.canProcessNotifications())
+    }
+
+    @Test
+    fun `중지 상태에서 처음 OS 접근을 허용해도 처리와 재연결은 재개하지 않는다`() {
+        assertTrue(consent.acceptDisclosure())
+        consent.pauseProcessing()
+
+        setNotificationAccess(true)
+        consent.reconcileNotificationAccess()
+
+        assertTrue(consent.state.value.observedSystemAccess)
+        assertTrue(consent.state.value.isPaused)
+        assertTrue(RecordingNotificationListener.rebindRequests.isEmpty())
+        assertFalse(consent.canProcessNotifications())
+    }
+
+    @Test
+    fun `동의 철회 뒤 OS 접근을 허용해도 재연결하지 않는다`() {
+        assertTrue(consent.acceptDisclosure())
+        consent.revokeDisclosure()
+
+        setNotificationAccess(true)
+        consent.reconcileNotificationAccess()
+
+        assertTrue(RecordingNotificationListener.rebindRequests.isEmpty())
+        assertFalse(consent.state.value.hasCurrentConsent)
+        assertFalse(consent.canProcessNotifications())
+    }
+
+    @Test
+    fun `첫 OS 허용 상태 저장에 실패하면 동의를 철회하고 재연결하지 않는다`() {
+        assertTrue(consent.acceptDisclosure())
+        // 임시 저장 경로를 디렉터리로 만들어 실제 파일 쓰기를 실패시킨다.
+        val pendingPath = File(consentFile.path + ".new")
+        assertTrue(pendingPath.mkdir())
+        try {
+            setNotificationAccess(true)
+            consent.reconcileNotificationAccess()
+
+            assertTrue(RecordingNotificationListener.rebindRequests.isEmpty())
+            assertFalse(consent.state.value.hasCurrentConsent)
+            assertFalse(consent.canProcessNotifications())
+        } finally {
+            pendingPath.delete()
+        }
     }
 
     @Test
@@ -297,4 +376,17 @@ class PrivacyConsentTest {
         key = "privacy-test", id = 1, packageName = "example.chat", appName = "Example",
         title = "테스트", text = "실제 사용자 정보가 아닌 테스트 메시지", timestamp = 1L
     )
+
+    @Implements(NotificationListenerService::class)
+    class RecordingNotificationListener {
+        companion object {
+            val rebindRequests = mutableListOf<ComponentName>()
+
+            @JvmStatic
+            @Implementation(minSdk = 24)
+            fun requestRebind(component: ComponentName) {
+                rebindRequests.add(component)
+            }
+        }
+    }
 }

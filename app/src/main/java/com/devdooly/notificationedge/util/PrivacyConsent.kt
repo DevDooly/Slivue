@@ -124,8 +124,11 @@ class PrivacyConsent internal constructor(private val context: Context) {
         if (hasNotificationAccess(context)) {
             if (!current.observedSystemAccess) {
                 val next = current.copy(observedSystemAccess = true)
-                if (persist(next)) publish(next)
-                else revokeDisclosure()
+                if (persist(next)) {
+                    publish(next)
+                    // 최초 고지 동의 시에는 OS 허용 전이므로, 실제 허용을 확인한 뒤 연결을 요청한다.
+                    requestListenerRebind()
+                } else revokeDisclosure()
             }
         } else if (current.observedSystemAccess) {
             revokeDisclosure()
