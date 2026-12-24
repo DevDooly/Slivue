@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { policyMeta, verifyFinalPolicy } from './verify-play-artifact.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const siteFiles = Object.freeze(['index.html', 'privacy/en.html', 'privacy/index.html', 'privacy/ko.html']);
+export const siteFiles = Object.freeze(['index.html', 'privacy/en.html', 'privacy/index.html', 'privacy/ko.html', 'review/index.html']);
 const publicKeys = ['playDeveloperName', 'playSupportEmail', 'playPrivacyPolicyUrl'];
 
 function escapeHtml(text) {
@@ -57,7 +57,7 @@ async function checkOutputTree(output, prefix = '') {
     const name = prefix + entry.name;
     assert.ok(!entry.isSymbolicLink(), `배포 산출물에 링크를 포함할 수 없습니다: ${name}`);
     if (entry.isDirectory()) {
-      assert.equal(name, 'privacy', `허용하지 않은 배포 폴더입니다: ${name}`);
+      assert.ok(['privacy', 'review'].includes(name), `허용하지 않은 배포 폴더입니다: ${name}`);
       files.push(...await checkOutputTree(path, name + '/'));
     } else {
       assert.ok(entry.isFile() && siteFiles.includes(name), `허용하지 않은 배포 파일입니다: ${name}`);
@@ -150,15 +150,23 @@ export async function buildPrivacySite({ projectDir = root, outputDir } = {}) {
   }
   assert.equal(statuses[0], statuses[1], '한·영 정책의 공개 상태가 다릅니다.');
   if (effectiveDates.length) assert.equal(effectiveDates[0], effectiveDates[1], '한·영 확정 정책의 시행일이 다릅니다.');
+  // 검토한 정적 영상 안내 HTML 한 개만 추가한다. 영상과 다른 docs 파일은 배포 폴더로 복사하지 않는다.
+  const reviewDirectory = join(project, 'docs', 'google-play', 'review');
+  for (const path of [join(project, 'docs'), join(project, 'docs', 'google-play'), reviewDirectory]) await assertPlainPath(path, true);
+  const reviewSource = join(reviewDirectory, 'index.html');
+  await assertPlainPath(reviewSource, false);
+  const reviewPage = await readFile(reviewSource);
   // 이전 결과에 예상 밖 파일이 있으면 보존한 채 실패한다. 재귀 삭제는 하지 않는다.
   await checkOutputTree(output);
   await mkdir(join(output, 'privacy'), { recursive: true });
+  await mkdir(join(output, 'review'), { recursive: true });
   await Promise.all([
     writeFile(join(output, 'index.html'), renderPolicyIndex(metadata, statuses[0])),
     writeFile(join(output, 'privacy', 'index.html'), renderPolicyIndex(metadata, statuses[0], true)),
     ...Object.entries(policies).map(([language, bytes]) => writeFile(join(output, 'privacy', language + '.html'), bytes)),
+    writeFile(join(output, 'review', 'index.html'), reviewPage),
   ]);
-  assert.deepEqual(await checkOutputTree(output), [...siteFiles], '정책 배포 산출물은 허용된 네 개 파일만 포함해야 합니다.');
+  assert.deepEqual(await checkOutputTree(output), [...siteFiles], '배포 산출물은 정책 네 개와 심사용 영상 안내 한 개만 포함해야 합니다.');
   return { outputDir: output, files: [...siteFiles], policyStatus: statuses[0] };
 }
 

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'docs/privacy/**'
+      - 'docs/google-play/review/index.html'
       - 'app/src/play/assets/privacy/**'
       - 'config/play-public.properties'
       - 'scripts/build-privacy-site.mjs'

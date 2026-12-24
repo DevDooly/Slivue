@@ -43,6 +43,8 @@
     .full-text { font-size: 15px; line-height: 1.85; }
     .source-link { font-size: 12px; display: inline-flex; align-items: center; min-height: 44px; }
     .footer-note { font-size: 13px; color: #617188; padding: 16px 4px; }
+    .service-video { display: block; width: min(100%, 360px); height: auto; margin: 20px auto; border: 1px solid #dce3ef; border-radius: 12px; background: #0b1830; }
+    html[lang="ko"] .demo-copy[lang="en"], html[lang="en"] .demo-copy[lang="ko"] { display: none; }
     .page-footer { max-width: 1008px; margin: auto; padding: 0 24px 40px; font-size: 13px; display: flex; gap: 20px; flex-wrap: wrap; }
     .status { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px); width: max-content; border-radius: 12px; background: #173b6b; color: white; padding: 12px 20px; box-shadow: 0 4px 24px #0002; font-size: 14px; z-index: 2; }
     .status:empty { display: none; }
@@ -224,6 +226,16 @@ Requires Android 8.0 or later. Behavior may vary by device, Android version, the
         <a class="source-link" href="listings/en-US/full_description.txt">View source text<span aria-hidden="true"> ↗</span></a>
       </article>
       <p class="footer-note">Store screenshots, a privacy policy and a Play-ready build must be prepared separately.</p>
+    </section>
+    <section id="service-demo" class="field-card" aria-labelledby="service-demo-title">
+      <h2 id="service-demo-title"><span class="demo-copy" lang="ko">포그라운드 서비스 심사용 시연</span><span class="demo-copy" lang="en">Foreground service review demo</span></h2>
+      <p class="demo-copy" lang="ko">로컬 테스트 키로 설치한 최종 Play 후보 v1.3.30을 촬영했습니다. Google Play에서 설치한 앱의 검증 영상이 아닙니다. 권한 허용, 엣지 패널의 합성 알림 표시, 사용자가 서비스를 중지하는 과정을 보여 줍니다. 실제 개인 메시지를 사용하지 않은 무음 영상입니다.</p>
+      <p class="demo-copy" lang="en">This recording shows the final Play candidate v1.3.30 installed with a local test key. It does not verify installation from Google Play. It demonstrates permission approval, synthetic notifications in the edge panel, and the user stopping the service. The video is silent and contains no personal messages.</p>
+      <video class="service-video" controls preload="metadata" playsinline width="720" height="1600" aria-labelledby="service-demo-title">
+        <source src="https://raw.githubusercontent.com/DevDooly/Slivue/c744049129006876cbfac092bc8d2e7ca056003a/docs/google-play/review/slivue-foreground-service-demo-v1.3.30.mp4" type="video/mp4">
+        <span class="demo-copy" lang="ko">브라우저에서 영상을 재생할 수 없다면 아래 MP4 직접 다운로드 링크를 이용하세요.</span><span class="demo-copy" lang="en">If your browser cannot play the video, use the direct MP4 download link below.</span>
+      </video>
+      <p><a href="https://raw.githubusercontent.com/DevDooly/Slivue/c744049129006876cbfac092bc8d2e7ca056003a/docs/google-play/review/slivue-foreground-service-demo-v1.3.30.mp4" download="slivue-foreground-service-demo-v1.3.30.mp4"><span class="demo-copy" lang="ko">MP4 직접 다운로드 (무음 · 2분 3초)</span><span class="demo-copy" lang="en">Download MP4 directly (silent · 2 min 3 sec)</span></a></p>
     </section>
   </main>
   <footer class="page-footer"><a href="../../README.md" lang="ko">한국어 README</a><a href="../../README.en.md" lang="en">English README</a><a href="https://github.com/DevDooly/message_edge/issues">GitHub Issues</a></footer>
