@@ -54,17 +54,20 @@ jobs:
           ./gradlew testPlayDebugUnitTest lintPlayRelease bundlePlayRelease --no-daemon
       - name: Play 산출물 검증 도구 회귀 검사
         run: node --test scripts/tests/verify-play-artifact.test.mjs scripts/tests/play-public-metadata.test.mjs
-      - name: 실제 AAB 패키지·권한·DEX·16KB ELF 검사
-        run: node scripts/verify-play-artifact.mjs app/build/outputs/bundle/playRelease/app-play-release.aab
+      - name: 실제 AAB 패키지·권한·R8·DEX·16KB ELF 검사
+        run: node scripts/verify-play-artifact.mjs app/build/outputs/bundle/playRelease/app-play-release.aab --require-optimization
       - name: 미서명 검증 후보만 보관
         run: |
           mkdir -p play_candidate
           cp app/build/outputs/bundle/playRelease/app-play-release.aab play_candidate/Slivue-play-unsigned-candidate.aab
           printf '%s\n' '미서명 기술 검증 후보입니다. 업로드 키·확정된 공개 개인정보처리방침·Console 준비 조건을 충족하지 않아 Play 제출용이 아닙니다.' > play_candidate/제출불가-검증후보.txt
-      - name: 검증 후보 첨부
+      - name: 검증 후보와 R8 진단 자료 첨부
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: slivue-play-unsigned-candidate-${{ github.run_id }}
-          path: play_candidate/
+          path: |
+            play_candidate/
+            app/build/outputs/mapping/playRelease/mapping.txt
+            app/build/outputs/mapping/playRelease/configuration.txt
           if-no-files-found: error
           retention-days: 7

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
-import { readZip, protoFields, readManifest, readXml, xmlResourceFiles, checkNativeAlignment, verifyPlayArtifact, policyMeta, verifyFinalPolicy } from '../verify-play-artifact.mjs';
+import { readZip, protoFields, readManifest, readXml, xmlResourceFiles, checkNativeAlignment, verifyPlayArtifact, verifyR8Mapping, policyMeta, verifyFinalPolicy } from '../verify-play-artifact.mjs';
 
 const ANDROID_NS = 'http://schemas.android.com/apk/res/android';
 const varint = number => {
@@ -102,6 +103,27 @@ function artifact(overrides = {}, manifestOptions = {}) {
   };
   return zip(Object.fromEntries(Object.entries(entries).filter(([, value]) => value !== null)));
 }
+const mappingPath = 'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map';
+const r8Path = 'BUNDLE-METADATA/com.android.tools/r8.json';
+const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+const safeMapping = `# compiler: R8
+# compiler_version: 8.13.19
+com.devdooly.notificationedge.SafeClass -> a.a:
+    int value -> a
+    1:2:void com.devdooly.notificationedge.OtherClass.work():7:8 -> a
+`;
+function r8Metadata(dex = ['dex\n035\0safe'], overrides = {}) {
+  return JSON.stringify({
+    version: '8.13.19',
+    options: { isShrinkingEnabled: true, isOptimizationsEnabled: true, isObfuscationEnabled: true },
+    dexFiles: dex.map(bytes => ({ checksum: digest(bytes), startup: false })),
+    stats: { noObfuscationPercentage: 1.93, noOptimizationPercentage: 3.68, noShrinkingPercentage: 3.05 },
+    ...overrides,
+  });
+}
+function optimizedArtifact(overrides = {}) {
+  return artifact({ [mappingPath]: safeMapping, [r8Path]: r8Metadata(), ...overrides });
+}
 function elf(alignment = 16384n) {
   const bytes = Buffer.alloc(120);
   Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1]).copy(bytes);
@@ -147,6 +169,8 @@ test('Play 패키지·SDK·파일 크기·초안/미서명 상태를 보고한�
   assert.equal(report.signaturePresent, false);
   assert.deepEqual(report.policyStatus, { ko: 'draft', en: 'draft' });
   assert.match(report.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(report.uncompressedDexBytes, Buffer.byteLength('dex\n035\0safe'));
+  assert.equal(report.optimization.metadataPresent, false);
 });
 
 test('기존 직접배포 패키지와 낮은 대상 SDK를 거절한다', () => {
@@ -167,6 +191,100 @@ test('DEX의 직접 업데이트·APK 설치·온라인 글꼴 흔적을 거절�
     'android.settings.MANAGE_UNKNOWN_APP_SOURCES',
     'com.google.android.gms.fonts',
   ]) assert.throws(() => verifyPlayArtifact(artifact({ 'base/dex/classes.dex': term })), /코드가 남았습니다/);
+});
+
+test('최적화 후보의 매핑·메타데이터·실제 DEX 체크섬과 원본 크기를 보고한다', () => {
+  const report = verifyPlayArtifact(optimizedArtifact(), { requireOptimization: true });
+  assert.equal(report.optimization.metadataPresent, true);
+  assert.equal(report.optimization.version, '8.13.19');
+  assert.equal(report.optimization.dexChecksumsMatch, true);
+  assert.equal(report.optimization.mapping.sha256, digest(safeMapping));
+  assert.equal(report.optimization.mapping.classes, 1);
+  assert.equal(report.optimization.mapping.members, 2);
+  assert.equal(report.dexFiles[0].sha256, digest('dex\n035\0safe'));
+  assert.equal(report.dexFiles[0].bytes, report.uncompressedDexBytes);
+  assert.equal(report.optimization.rawStats.noOptimizationPercentage, 3.68);
+  assert.match(report.optimization.scope, /별도 확인/);
+});
+
+test('최적화 필수 후보에서 매핑 또는 R8 메타데이터가 빠지면 거절한다', () => {
+  assert.throws(() => verifyPlayArtifact(artifact(), { requireOptimization: true }), /R8 매핑/);
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [mappingPath]: null }), { requireOptimization: true }), /R8 매핑/);
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [r8Path]: null }), { requireOptimization: true }), /R8 메타데이터/);
+  // 일반 검사에서도 메타데이터를 보고 R8 산출물임을 알았으면 매핑 검사를 생략하지 않는다.
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [mappingPath]: null })), /R8 매핑/);
+});
+
+test('손상되거나 불완전한 R8 메타데이터를 거절한다', () => {
+  for (const invalid of ['{', 'null', '[]', '{}', r8Metadata([], { version: '' }), r8Metadata([], { dexFiles: [] })]) {
+    assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [r8Path]: invalid }), { requireOptimization: true }), /R8/);
+  }
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [r8Path]: r8Metadata(undefined, { options: {} }) }), { requireOptimization: true }), /설정이 없습니다/);
+});
+
+test('축소·최적화·난독화 중 하나라도 꺼진 제출 후보를 거절한다', () => {
+  for (const flag of ['isShrinkingEnabled', 'isOptimizationsEnabled', 'isObfuscationEnabled']) {
+    const options = { isShrinkingEnabled: true, isOptimizationsEnabled: true, isObfuscationEnabled: true, [flag]: false };
+    const bytes = optimizedArtifact({ [r8Path]: r8Metadata(undefined, { options }) });
+    assert.throws(() => verifyPlayArtifact(bytes, { requireOptimization: true }), /설정이 꺼져/);
+    assert.equal(verifyPlayArtifact(bytes).optimization.options[flag], false);
+  }
+});
+
+test('R8 이후 바뀐 DEX·누락/중복 체크섬을 거절하고 모든 DEX를 대조한다', () => {
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ 'base/dex/classes.dex': 'changed' }), { requireOptimization: true }), /체크섬이 일치/);
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [r8Path]: r8Metadata(undefined, { dexFiles: [{ checksum: 'bad' }] }) }), { requireOptimization: true }), /체크섬 형식/);
+  assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [r8Path]: r8Metadata(['dex\n035\0safe', 'dex\n035\0safe']) }), { requireOptimization: true }), /체크섬이 일치/);
+  const extraDex = 'dex\n035\0another-safe-file';
+  const report = verifyPlayArtifact(optimizedArtifact({
+    'feature/dex/classes.dex': extraDex,
+    [r8Path]: r8Metadata([extraDex, 'dex\n035\0safe']),
+  }), { requireOptimization: true });
+  assert.equal(report.dexCount, 2);
+  assert.equal(report.uncompressedDexBytes, Buffer.byteLength(extraDex) + Buffer.byteLength('dex\n035\0safe'));
+});
+
+test('난독화되어 DEX 원래 이름이 없어도 매핑의 금지 클래스·내부 클래스를 거절한다', () => {
+  for (const original of [
+    'com.devdooly.notificationedge.data.updater.AppUpdateManager',
+    'com.devdooly.notificationedge.data.updater.AppUpdateManager$Companion',
+    'androidx.compose.ui.text.googlefonts.GoogleFont',
+    'androidx.compose.ui.text.googlefonts.GoogleFont$Provider',
+  ]) {
+    assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [mappingPath]: `${original} -> a.a:\n` }), { requireOptimization: true }), /클래스가 남았습니다/);
+  }
+});
+
+test('금지 클래스가 제거/합쳐진 뒤에도 다른 클래스의 인라인 메서드·이동 필드를 거절한다', () => {
+  for (const member of [
+    '    1:2:void com.devdooly.notificationedge.data.updater.AppUpdateManager.check():21:22 -> a',
+    '    3:3:void com.devdooly.notificationedge.data.updater.AppUpdateManager$Companion.<init>():21 -> a',
+    '    void androidx.compose.ui.text.googlefonts.GoogleFont.load() -> a',
+    '    java.lang.Object androidx.compose.ui.text.googlefonts.GoogleFont$Provider.provider -> a',
+  ]) {
+    const mapping = `com.devdooly.notificationedge.SafeClass -> a.a:\n${member}\n`;
+    assert.throws(() => verifyPlayArtifact(optimizedArtifact({ [mappingPath]: mapping }), { requireOptimization: true }), /멤버가 남았습니다/);
+  }
+});
+
+test('제거된 원본 클래스·주석·소스 파일명·비슷한 패키지명을 실행 코드로 오인하지 않는다', () => {
+  const mapping = `# AppUpdateManager and androidx.compose.ui.text.googlefonts.GoogleFont
+androidx.compose.ui.text.googlefonts.GoogleFont -> R8$$REMOVED$$CLASS$$1:
+# {"id":"sourceFile","fileName":"AppUpdateManager.kt"}
+androidx.compose.ui.text.googlefontsDemo.SafeClass -> a.a:
+    java.lang.Object value -> a
+com.devdooly.notificationedge.data.updater.AppUpdateManagerTest -> a.b:
+    void work() -> a
+`;
+  const report = verifyPlayArtifact(optimizedArtifact({ [mappingPath]: mapping }), { requireOptimization: true });
+  assert.equal(report.optimization.mapping.classes, 3);
+  assert.equal(report.optimization.mapping.removedClasses, 1);
+});
+
+test('빈 매핑·읽을 수 없는 선언이나 멤버를 통과시키지 않는다', () => {
+  for (const invalid of ['', '# compiler: R8\n', 'not a mapping', '    void work() -> a', 'com.example.Safe -> a.a:\n    malformed member']) {
+    assert.throws(() => verifyR8Mapping(Buffer.from(invalid)), /매핑/);
+  }
 });
 
 test('64비트 ELF PT_LOAD 16KB 이상 정렬을 확인한다', () => {

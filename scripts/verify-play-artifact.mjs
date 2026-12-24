@@ -7,6 +7,82 @@ import { inflateRawSync } from 'node:zlib';
 
 const ANDROID_NS = 'http://schemas.android.com/apk/res/android';
 const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+const R8_METADATA_PATH = 'BUNDLE-METADATA/com.android.tools/r8.json';
+const R8_MAPPING_PATH = 'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map';
+
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function forbiddenOriginalClass(name) {
+  return /^com\.devdooly\.notificationedge\.data\.updater\.AppUpdateManager(?:\$|$)/.test(name)
+    || name.startsWith('androidx.compose.ui.text.googlefonts.');
+}
+
+// DEX 이름은 R8에서 바뀔 수 있다. 매핑의 실제 클래스 선언과 이동·인라인된 멤버 소유자를
+// 검사하고, 주석/소스 파일명/단순 타입 참조를 실행 코드로 오인하지 않는다.
+export function verifyR8Mapping(bytes) {
+  const text = bytes.toString('utf8');
+  let classes = 0;
+  let removedClasses = 0;
+  let members = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim() || line.trimStart().startsWith('#')) continue;
+    const declaration = /^(\S+) -> (\S+):$/.exec(line);
+    if (declaration) {
+      classes++;
+      const [, original, residual] = declaration;
+      if (/^R8\$\$REMOVED\$\$CLASS\$\$\d+$/.test(residual)) removedClasses++;
+      else assert.ok(!forbiddenOriginalClass(original), `Play R8 매핑에 직접 배포/온라인 글꼴 클래스가 남았습니다: ${original}`);
+      continue;
+    }
+    // 메서드 앞의 잔여 코드 줄 범위와 뒤의 원본 줄 번호는 선택 항목이다.
+    const member = /^\s+(?:\d+:\d+:)?\S+\s+([^\s(]+)(?:\([^)]*\)(?::\d+){0,2})?\s+->\s+\S+$/.exec(line);
+    assert.ok(classes > 0 && member, 'Play R8 매핑의 클래스/멤버 형식을 읽지 못했습니다.');
+    members++;
+    const originalName = member[1];
+    const owner = originalName.includes('.') ? originalName.slice(0, originalName.lastIndexOf('.')) : '';
+    assert.ok(!forbiddenOriginalClass(owner), `Play R8 매핑에 직접 배포/온라인 글꼴 멤버가 남았습니다: ${originalName}`);
+  }
+  assert.ok(classes > 0, 'Play R8 매핑에 클래스 선언이 없습니다.');
+  return { path: R8_MAPPING_PATH, bytes: bytes.length, sha256: sha256(bytes), classes, removedClasses, members };
+}
+
+export function verifyR8Metadata(entries, dexFiles, { requireOptimization = false } = {}) {
+  const mappingEntry = entries.get(R8_MAPPING_PATH);
+  const metadataEntry = entries.get(R8_METADATA_PATH);
+  if (requireOptimization || metadataEntry) {
+    assert.ok(mappingEntry, '최적화된 Play AAB에 원본 코드 검사에 필요한 R8 매핑이 없습니다.');
+  }
+  const mapping = mappingEntry ? verifyR8Mapping(mappingEntry.read()) : null;
+  if (!metadataEntry) {
+    assert.ok(!requireOptimization, '최적화된 Play AAB에 R8 메타데이터가 없습니다.');
+    return { metadataPresent: false, mapping };
+  }
+  const bytes = metadataEntry.read();
+  let metadata;
+  try { metadata = JSON.parse(bytes.toString('utf8')); }
+  catch { assert.fail('Play R8 메타데이터가 유효한 JSON이 아닙니다.'); }
+  assert.ok(metadata && typeof metadata === 'object' && !Array.isArray(metadata), 'Play R8 메타데이터가 JSON 객체가 아닙니다.');
+  assert.match(metadata.version || '', /^\d+\.\d+\.\d+(?:[-+].*)?$/, 'Play R8 메타데이터에 컴파일러 버전이 없습니다.');
+  const options = {};
+  for (const flag of ['isShrinkingEnabled', 'isOptimizationsEnabled', 'isObfuscationEnabled']) {
+    assert.equal(typeof metadata.options?.[flag], 'boolean', `Play R8 메타데이터에 ${flag} 설정이 없습니다.`);
+    options[flag] = metadata.options[flag];
+    if (requireOptimization) assert.equal(options[flag], true, `Play R8 ${flag} 설정이 꺼져 있습니다.`);
+  }
+  assert.ok(Array.isArray(metadata.dexFiles) && metadata.dexFiles.length > 0, 'Play R8 메타데이터에 DEX 체크섬이 없습니다.');
+  const checksums = metadata.dexFiles.map(file => {
+    assert.match(file?.checksum || '', /^[a-f0-9]{64}$/, 'Play R8 DEX 체크섬 형식이 올바르지 않습니다.');
+    return file.checksum;
+  });
+  assert.deepEqual([...checksums].sort(), dexFiles.map(file => file.sha256).sort(), 'R8 메타데이터와 실제 AAB의 DEX 체크섬이 일치하지 않습니다.');
+  return {
+    metadataPresent: true, path: R8_METADATA_PATH, bytes: bytes.length, sha256: sha256(bytes),
+    version: metadata.version, options, dexChecksumsMatch: true, mapping,
+    // 원본 통계는 보존하되 Vitals의 비율 계산이나 25% 통과 판정을 대신하지 않는다.
+    rawStats: metadata.stats ?? null,
+    scope: 'R8 설정·매핑 원본 심볼·DEX 체크섬 검증입니다. 최적화 비율과 Play 요건 충족은 공식 android analyze 및 Console 지표로 별도 확인합니다.',
+  };
+}
 
 export function policyMeta(html, name) {
   const matches = [];
@@ -303,7 +379,7 @@ export function checkNativeAlignment(buffer, name) {
   return { name, alignments };
 }
 
-export function verifyPlayArtifact(buffer, { requireUploadSignature = false, metadata } = {}) {
+export function verifyPlayArtifact(buffer, { requireUploadSignature = false, requireOptimization = false, metadata } = {}) {
   const entries = readZip(buffer);
   assert.ok(entries.has('BundleConfig.pb'), 'Android App Bundle이 아닙니다.');
   const manifestEntry = entries.get('base/manifest/AndroidManifest.xml');
@@ -332,11 +408,13 @@ export function verifyPlayArtifact(buffer, { requireUploadSignature = false, met
     'com.google.android.gms.fonts',
   ];
   let dexCount = 0;
+  const dexFiles = [];
   const nativeAlignment = [];
   for (const [name, entry] of entries) {
     if (/\/dex\/classes\d*\.dex$/.test(name)) {
       dexCount++;
       const bytes = entry.read();
+      dexFiles.push({ name, bytes: bytes.length, sha256: sha256(bytes) });
       for (const term of forbidden) assert.ok(!bytes.includes(Buffer.from(term)), `Play DEX에 직접 배포/온라인 글꼴 코드가 남았습니다: ${name}: ${term}`);
     }
     if (/\/lib\/(?:arm64-v8a|x86_64)\/[^/]+\.so$/.test(name)) nativeAlignment.push(checkNativeAlignment(entry.read(), name));
@@ -349,6 +427,7 @@ export function verifyPlayArtifact(buffer, { requireUploadSignature = false, met
     }
   }
   assert.ok(dexCount > 0, 'AAB에 classes.dex가 없습니다.');
+  const optimization = verifyR8Metadata(entries, dexFiles, { requireOptimization });
   const signaturePresent = [...entries.keys()].some(name => /^META-INF\/[^/]+\.(?:RSA|DSA|EC)$/i.test(name));
   if (requireUploadSignature) assert.ok(signaturePresent, '미서명 AAB는 Play 업로드 제출 후보가 될 수 없습니다.');
   const policyStatus = {};
@@ -367,7 +446,8 @@ export function verifyPlayArtifact(buffer, { requireUploadSignature = false, met
     packageName, minSdk, targetSdk,
     versionCode: attributeOf(manifest, 'versionCode'), versionName: attributeOf(manifest, 'versionName'),
     bytes: buffer.length, sha256: createHash('sha256').update(buffer).digest('hex'),
-    signaturePresent, policyStatus, ...(requireUploadSignature ? { finalPolicies } : {}), submissionReadiness: '별도 verifyPlaySubmissionReady·preparePlaySubmission 및 Play Console 확인 필요', permissions, backupConfiguration, dexCount, nativeAlignment,
+    signaturePresent, policyStatus, ...(requireUploadSignature ? { finalPolicies } : {}), submissionReadiness: '별도 verifyPlaySubmissionReady·preparePlaySubmission 및 Play Console 확인 필요', permissions, backupConfiguration, dexCount,
+    uncompressedDexBytes: dexFiles.reduce((total, file) => total + file.bytes, 0), dexFiles, optimization, nativeAlignment,
     scope: 'AAB 패키지·권한·Manifest/백업 XML·DEX·64비트 ELF 정적 검증입니다. 서명 유효성·생성 APK ZIP 정렬·실행·제조사 백업 동작·Play 심사는 별도입니다.',
   };
 }
@@ -378,8 +458,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const artifactPath = sourcesOnly ? null : args[0];
   const options = {};
   let requireUploadSignature = false;
+  let requireOptimization = false;
   for (let index = 1; index < args.length; index++) {
     if (args[index] === '--require-upload-signature') requireUploadSignature = true;
+    else if (args[index] === '--require-optimization') requireOptimization = true;
     else {
       const key = ({ '--developer-name': 'developerName', '--support-email': 'supportEmail', '--policy-url': 'privacyPolicyUrl' })[args[index]];
       assert.ok(key && index + 1 < args.length && !options[key], '지원하지 않거나 중복된 검증 인자입니다.');
@@ -388,7 +470,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   assert.ok(args.length > 0, 'AAB 경로 또는 --policy-sources-only를 지정하세요.');
   try {
-    const result = sourcesOnly ? await verifyPolicySources(options) : verifyPlayArtifact(await readFile(resolve(artifactPath)), { requireUploadSignature, metadata: options });
+    const result = sourcesOnly ? await verifyPolicySources(options) : verifyPlayArtifact(await readFile(resolve(artifactPath)), { requireUploadSignature, requireOptimization, metadata: options });
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
     console.error(error.message);

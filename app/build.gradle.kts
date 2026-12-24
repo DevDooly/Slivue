@@ -123,8 +123,8 @@ android {
         applicationId = "com.devdooly.notificationedge"
         minSdk = 26
         targetSdk = 36
-        versionCode = 161
-        versionName = "1.3.31"
+        versionCode = 162
+        versionName = "1.3.32"
 
         buildConfigField("String", "PRIVACY_POLICY_URL", javaString(playPrivacyPolicyUrl))
         buildConfigField("String", "SUPPORT_EMAIL", javaString(playSupportEmail))
@@ -219,6 +219,18 @@ android {
                 }
             }
         }
+    }
+}
+
+// Play 제출에 사용하는 실제 release만 최적화하고 기존 직접 배포 변형은 보존한다.
+androidComponents {
+    beforeVariants(
+        selector()
+            .withBuildType("release")
+            .withFlavor("distribution" to "play")
+    ) { variant ->
+        variant.isMinifyEnabled = true
+        variant.shrinkResources = true
     }
 }
 
@@ -399,7 +411,7 @@ tasks.register("preparePlaySubmission") {
         }
         val artifactCheck = providers.exec {
             workingDir(rootProject.projectDir)
-            commandLine("node", rootProject.file("scripts/verify-play-artifact.mjs").absolutePath, bundle.absolutePath, "--require-upload-signature",
+            commandLine("node", rootProject.file("scripts/verify-play-artifact.mjs").absolutePath, bundle.absolutePath, "--require-upload-signature", "--require-optimization",
                 "--developer-name", playDeveloperName, "--support-email", playSupportEmail, "--policy-url", playPrivacyPolicyUrl)
             isIgnoreExitValue = true
         }
