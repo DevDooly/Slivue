@@ -18,11 +18,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicLong
 
 object NotificationRepository {
 
     private const val MAX_HISTORY_COUNT = 150
     private const val MAX_MESSAGES_PER_NOTIFICATION = 50
+    private const val REPLY_ECHO_EARLY_TOLERANCE_MS = 5_000L
+    private const val REPLY_ECHO_TIMEOUT_MS = 120_000L
+    private val nextReplyId = AtomicLong()
 
     private val _notifications = MutableStateFlow<List<EdgeNotification>>(emptyList())
     val notifications: StateFlow<List<EdgeNotification>> = _notifications.asStateFlow()
@@ -40,21 +44,7 @@ object NotificationRepository {
             val existing = list.firstOrNull { isSameConversationOrNotification(it, notification) }
 
             val mergedMessages = if (existing != null) {
-                val combined = existing.messages.toMutableList()
-                if (notification.messages.isNotEmpty()) {
-                    combined.addAll(notification.messages)
-                } else if (notification.text.isNotBlank()) {
-                    combined.add(
-                        MessageItem(
-                            sender = notification.title,
-                            text = notification.text,
-                            timestamp = notification.timestamp
-                        )
-                    )
-                }
-                combined.distinctBy { "${it.timestamp}_${it.sender}_${it.isFromUser}_${it.text}" }
-                    .sortedBy { it.timestamp }
-                    .takeLast(MAX_MESSAGES_PER_NOTIFICATION)
+                mergeMessages(existing.messages, incomingMessages(notification))
             } else {
                 if (notification.messages.isNotEmpty()) {
                     notification.messages.takeLast(MAX_MESSAGES_PER_NOTIFICATION)
@@ -87,6 +77,49 @@ object NotificationRepository {
         if (!isLatestFromUser) {
             _newNotificationEvent.tryEmit(notification)
         }
+    }
+
+    private data class MessageIdentity(
+        val timestamp: Long,
+        val sender: String,
+        val isFromUser: Boolean,
+        val text: String,
+        val localReplyId: Long?
+    )
+
+    private fun MessageItem.identity() =
+        MessageIdentity(timestamp, sender, isFromUser, text, localReplyId)
+
+    private fun incomingMessages(notification: EdgeNotification): List<MessageItem> = when {
+        notification.messages.isNotEmpty() -> notification.messages
+        notification.text.isNotBlank() -> listOf(MessageItem(
+            sender = notification.title, text = notification.text, timestamp = notification.timestamp
+        ))
+        else -> emptyList()
+    }
+
+    private fun mergeMessages(existing: List<MessageItem>, incoming: List<MessageItem>): List<MessageItem> {
+        val combined = existing.toMutableList()
+        val incomingCounts = mutableMapOf<MessageIdentity, Int>()
+        incoming.forEach { message ->
+            val identity = message.identity()
+            val occurrence = (incomingCounts[identity] ?: 0) + 1
+            incomingCounts[identity] = occurrence
+            // 이전 반사 알림의 재게시가 다음 전송의 임시 행을 소비하지 않도록 먼저 확인한다.
+            // 원앱이 같은 시각으로 표시한 실제 두 건은 스냅샷 안의 개수까지 보존한다.
+            if (combined.count { it.identity() == identity } >= occurrence) return@forEach
+            val pendingIndex = if (message.isFromUser && message.localReplyId == null) {
+                combined.indexOfFirst { local ->
+                    local.localReplyId != null && local.isFromUser && local.text == message.text &&
+                        message.timestamp >= local.timestamp - REPLY_ECHO_EARLY_TOLERANCE_MS &&
+                        message.timestamp <= local.timestamp + REPLY_ECHO_TIMEOUT_MS
+                }
+            } else -1
+            if (pendingIndex >= 0) combined[pendingIndex] = message
+            else combined.add(message)
+        }
+        return combined.sortedBy { it.timestamp }
+            .takeLast(MAX_MESSAGES_PER_NOTIFICATION)
     }
 
     /**
@@ -213,8 +246,16 @@ object NotificationRepository {
             RemoteInput.addResultsToIntent(arrayOf(remoteInput), intent, bundle)
 
             consent.withCurrentAccess(generation) {
-                action.actionIntent.send(context, 0, intent)
-                appendSentReply(notificationKey, replyText)
+                val localReplyId = nextReplyId.incrementAndGet()
+                // 수신 앱이 즉시 반사 알림을 게시해도 전송 건별로 연결할 수 있게 먼저 등록한다.
+                appendPendingReply(notificationKey, replyText, localReplyId)
+                try {
+                    action.actionIntent.send(context, 0, intent)
+                    completePendingReply(localReplyId, replyText)
+                } catch (e: Exception) {
+                    removePendingReply(localReplyId)
+                    throw e
+                }
             }
         } catch (e: Exception) {
             AppLog.warning("NotificationRepo", "빠른 답장 전송 실패", e)
@@ -222,13 +263,14 @@ object NotificationRepository {
     }
 
     /** 전송과 같은 동의 모니터 안에서만 호출해 철회 뒤 답장 캐시를 갱신하지 않는다. */
-    private fun appendSentReply(notificationKey: String, replyText: String) {
+    private fun appendPendingReply(notificationKey: String, replyText: String, localReplyId: Long) {
+        val sentAt = System.currentTimeMillis()
         _notifications.update { list ->
             list.map { notif ->
                 if (notif.key != notificationKey) return@map notif
                 val userMessage = MessageItem(
                     sender = "나", text = replyText,
-                    timestamp = System.currentTimeMillis(), isFromUser = true
+                    timestamp = sentAt, isFromUser = true, localReplyId = localReplyId
                 )
                 val existingMessages = when {
                     notif.messages.isNotEmpty() -> notif.messages
@@ -239,9 +281,30 @@ object NotificationRepository {
                     else -> emptyList()
                 }
                 notif.copy(
-                    messages = (existingMessages + userMessage).takeLast(MAX_MESSAGES_PER_NOTIFICATION),
-                    text = "나: $replyText", timestamp = System.currentTimeMillis()
+                    // 실패 롤백 시 이전 50번째 메시지도 보존하도록 성공 후에만 제한한다.
+                    messages = existingMessages + userMessage
                 )
+            }
+        }
+    }
+
+    private fun completePendingReply(localReplyId: Long, replyText: String) {
+        _notifications.update { list ->
+            list.map { notification ->
+                val pending = notification.messages.firstOrNull { it.localReplyId == localReplyId }
+                if (pending == null) notification
+                else notification.copy(
+                    messages = notification.messages.takeLast(MAX_MESSAGES_PER_NOTIFICATION),
+                    text = "나: $replyText", timestamp = pending.timestamp
+                )
+            }
+        }
+    }
+
+    private fun removePendingReply(localReplyId: Long) {
+        _notifications.update { list ->
+            list.map { notification ->
+                notification.copy(messages = notification.messages.filterNot { it.localReplyId == localReplyId })
             }
         }
     }

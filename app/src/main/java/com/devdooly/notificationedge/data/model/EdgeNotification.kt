@@ -16,7 +16,9 @@ data class MessageItem(
     val text: String,
     val timestamp: Long,
     val isFromUser: Boolean = false,
-    val senderLabel: NotificationLabel? = null
+    val senderLabel: NotificationLabel? = null,
+    /** 원앱 반사 알림과 일대일로 연결할 메모리 전용 전송 식별자. */
+    val localReplyId: Long? = null
 )
 
 data class EdgeNotification(
