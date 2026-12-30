@@ -39,12 +39,12 @@
 
 <br />
 <p align="center">
-  <img src="docs/google-play/screenshots/en-US/panel-1.3.30.png" alt="Slivue notification panel with synthetic messages and a reply action" width="260" />
+  <img src="docs/readme/screenshots/en-US/panel-1.3.32.png" alt="Slivue 1.3.32 notification panel with English synthetic conversations and reply actions" width="260" />
   &nbsp;
-  <img src="docs/google-play/screenshots/en-US/settings-1.3.30.png" alt="Slivue settings with handle, permissions, and privacy controls" width="260" />
+  <img src="docs/readme/screenshots/en-US/settings-1.3.32.png" alt="Slivue 1.3.32 English settings for notification filters, handle, lighting, and fonts" width="260" />
 </p>
 
-These public demo screenshots show a **v1.3.30 local Play candidate with synthetic notifications**. They do not represent every screen in the latest release. Appearance varies by device, theme, and settings. The header is a brand illustration of the panel and edge interaction.
+Captured directly from **Slivue v1.3.32 (162)** on an Android 16 emulator, using the local Play build and synthetic notifications. [Environment and original capture record — Korean](docs/readme/screenshots/촬영기록.md)
 
 </details>
 

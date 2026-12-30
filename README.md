@@ -39,12 +39,12 @@
 
 <br />
 <p align="center">
-  <img src="docs/google-play/screenshots/ko-KR/panel-1.3.30.png" alt="합성 알림과 답장 버튼이 있는 Slivue 알림 패널" width="260" />
+  <img src="docs/readme/screenshots/ko-KR/panel-1.3.32.png" alt="한국어 합성 대화와 답장 버튼이 있는 Slivue 1.3.32 알림 패널" width="260" />
   &nbsp;
-  <img src="docs/google-play/screenshots/ko-KR/settings-1.3.30.png" alt="핸들 활성화, 권한과 개인정보 제어가 있는 Slivue 설정" width="260" />
+  <img src="docs/readme/screenshots/ko-KR/settings-1.3.32.png" alt="알림 필터·핸들·라이팅·글꼴 항목이 있는 Slivue 1.3.32 한국어 설정" width="260" />
 </p>
 
-공개용 합성 알림으로 촬영한 **v1.3.30 Play 후보 화면**입니다. 최신 버전의 모든 화면을 뜻하지 않으며 기기·테마·설정에 따라 달라질 수 있습니다. 상단 그래픽은 패널과 엣지 동작을 표현한 브랜드 이미지입니다.
+**v1.3.32(162)** 실행 화면을 Android 16 에뮬레이터에서 직접 촬영했습니다. 로컬 Play 빌드와 합성 알림을 사용했습니다. [촬영 환경·원본 기록](docs/readme/screenshots/촬영기록.md)
 
 </details>
 
