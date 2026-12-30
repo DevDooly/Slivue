@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Slivue — 화면은 그대로. 알림은 바로.</title>
+  <desc id="desc">기존 Slivue 아이콘과 세 개의 알림 행, 양방향 엣지 레일을 확대한 브랜드 그래픽. 실제 앱 화면이 아닌 기능 소개용 벡터입니다.</desc>
+  <defs>
+    <linearGradient id="mark-background" x1="8" y1="8" x2="100" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#060B1E"/>
+      <stop offset="1" stop-color="#0A1733"/>
+    </linearGradient>
+    <linearGradient id="mark-rail" x1="83" y1="24" x2="83" y2="84" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#00D7D7"/>
+      <stop offset="0.52" stop-color="#4387FF"/>
+      <stop offset="1" stop-color="#7C5CFC"/>
+    </linearGradient>
+    <!-- 기존 아이콘 마스터의 패널·행·정보·화살표 좌표를 그대로 보존합니다. -->
+    <g id="panel-art">
+      <rect x="23" y="24" width="52" height="60" rx="7" fill="#102744"/>
+      <g fill="#17385F">
+        <rect x="26" y="33" width="46" height="12" rx="6"/>
+        <rect x="26" y="48" width="46" height="12" rx="6"/>
+        <rect x="26" y="63" width="46" height="12" rx="6"/>
+      </g>
+      <g fill="#F0EEE9">
+        <circle cx="32" cy="39" r="4"/>
+        <rect x="38.25" y="36.25" width="30.75" height="5.5" rx="2.75"/>
+        <circle cx="32" cy="54" r="4"/>
+        <rect x="38.25" y="51.25" width="30.75" height="5.5" rx="2.75"/>
+        <circle cx="32" cy="69" r="4"/>
+        <rect x="38.25" y="66.25" width="30.75" height="5.5" rx="2.75"/>
+      </g>
+      <path fill="url(#mark-rail)" fill-rule="evenodd" d="M83.5 24A2.5 2.5 0 0 1 86 26.5V81.5A2.5 2.5 0 0 1 81 81.5V60L76 54L81 48V26.5A2.5 2.5 0 0 1 83.5 24ZM80.2 50.7L84.3 54L80.2 57.3Z"/>
+    </g>
+  </defs>
+
+  <rect width="1200" height="560" rx="24" fill="#080F1D"/>
+  <g font-family="Segoe UI, Noto Sans KR, Malgun Gothic, sans-serif">
+    <svg x="80" y="64" width="68" height="68" viewBox="0 0 108 108" aria-hidden="true">
+      <rect width="108" height="108" rx="24" fill="url(#mark-background)"/>
+      <use href="#panel-art"/>
+    </svg>
+    <text x="167" y="114" fill="#F4F7FC" font-size="44" font-weight="650" letter-spacing="-1.6">Slivue</text>
+
+    <text x="80" y="253" fill="#F4F7FC" font-size="68" font-weight="700" letter-spacing="-3.5">화면은 그대로.</text>
+    <text x="80" y="339" fill="#A8CAFF" font-size="68" font-weight="700" letter-spacing="-3.5">알림은 바로.</text>
+    <text x="80" y="460" fill="#9DAFC7" font-size="28" font-weight="400" letter-spacing="-0.7">안드로이드를 위한 엣지 알림 패널</text>
+  </g>
+
+  <!-- 레일을 향해 겹쳐지는 윤곽으로 패널의 슬라이딩 동작을 표현합니다. -->
+  <g fill="none" stroke="#263850" stroke-width="1.5" aria-hidden="true">
+    <rect x="874" y="128" width="210" height="324" rx="30" opacity="0.55"/>
+    <rect x="845" y="146" width="210" height="288" rx="30" opacity="0.85"/>
+  </g>
+  <svg x="720" y="70" width="440" height="440" viewBox="0 0 108 108" aria-hidden="true">
+    <use href="#panel-art"/>
+  </svg>
+  <path d="M80 501H202" stroke="#4387FF" stroke-width="3" stroke-linecap="round"/>
+</svg>
