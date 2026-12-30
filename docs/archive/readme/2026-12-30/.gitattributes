@@ -1,0 +1,3 @@
+# 개편 전 원본의 바이트와 SHA-256을 운영체제에 관계없이 보존한다.
+README.md -text
+README.en.md -text
